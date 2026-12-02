@@ -177,18 +177,11 @@ HTML_STORES = {
             ("/preventas/", True),
         ],
     },
-    # TCG Lab (Jumpseller) no tiene categoría de sellado: se usan búsquedas de producto
-    # sellado. Las cartas sueltas se descartan con los filtros de siempre.
+    # TCG Lab (Jumpseller): categoría /sealed = solo producto sellado, todo One Piece
+    # (~109 productos en 3 páginas, ?page=N). Los singles están en /one-piece/..., que no se lee.
     "https://tcglab.cl": {
         "platform": "jumpseller",
-        "trusted": False,          # son búsquedas, no categorías: traen singles
-        "max_pages": 3,
-        "paths": [
-            ("/search/booster", False),
-            ("/search/starter-deck", False),
-            ("/search/double-pack", False),
-            ("/search/illustration-box", False),
-        ],
+        "paths": [("/sealed", False)],
     },
 }
 
