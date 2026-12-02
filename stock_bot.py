@@ -139,6 +139,7 @@ HTML_STORES = {
     # La portada (True = solo títulos One Piece) es respaldo si la búsqueda falla.
     "https://royalcardstore.cl": {
         "platform": "prestashop",
+        "trusted": False,          # búsqueda + portada, no una categoría
         "paths": [
             ("/cl/busqueda?controller=search&s=One+piece", False),
             ("/cl/", True),
@@ -180,6 +181,7 @@ HTML_STORES = {
     # sellado. Las cartas sueltas se descartan con los filtros de siempre.
     "https://tcglab.cl": {
         "platform": "jumpseller",
+        "trusted": False,          # son búsquedas, no categorías: traen singles
         "max_pages": 3,
         "paths": [
             ("/search/booster", False),
@@ -291,7 +293,7 @@ UNWANTED_RE = re.compile(
     r"unicorn|cosmic[-\s]crisis|destiny[-\s]ignition|generational[-\s]pulse|"
     r"promotion[-\s]cards|(^|[-\s])op[-\s]pr([-\s]|$)|jolly[-\s]roger[-\s]foil|"
     r"super[-\s]pre[-\s]release|pre[-\s]release[-\s]cards|alternate[-\s]art|parallel|manga|"
-    r"pirate[-\s]foil|full[-\s]art|bandai[-\s]card[-\s]games[-\s]fest|(^|[-\s])p[-\s]?\d{3}([-\s]|$)",
+    r"pirate[-\s]foil|full[-\s]art|bandai[-\s]card[-\s]games[-\s]fest|(^|[-\s(\[])p[-\s]?\d{3}([-\s)\]]|$)",
     re.IGNORECASE,
 )
 
@@ -300,6 +302,7 @@ UNWANTED_RE = re.compile(
 ONE_PIECE_RE = re.compile(
     r"one[-\s]?piece|illustration[-\s]box|double[-\s]pack[-\s]set|devil[-\s]fruits[-\s]collection|"
     r"gift[-\s]collection|heroines|(premium[-\s])?card[-\s]collection|live[-\s]action[-\s]edition|"
+    r"tin[-\s]pack[-\s]set|"
     r"(^|-)op-|(^|[^a-z])(op|eb|prb|st|ib|dp|ts|sd|ln|lt|df|peb)-?\d{1,2}([^0-9a-z]|$)",
     re.IGNORECASE,
 )
@@ -565,6 +568,7 @@ def _make_matcher(page_url, product_re, skip_paths):
 
 def _card_title(card, anchors):
     title = next((a["title"].strip() for a in anchors if a.get("title", "").strip()), "")
+    title = re.sub(r"^(ir a|ver|go to)\s+", "", title, flags=re.IGNORECASE)
     if not title:
         h = card.find(["h2", "h3", "h4", "h5"])
         title = h.get_text(" ", strip=True) if h else ""
@@ -636,8 +640,9 @@ def _debug_links(base, r, limit=12):
 
 
 def scan_html_store(base, cfg, trusted=True):
-    """trusted=False para categorías autodetectadas (no revisadas a mano)."""
+    """trusted=False para categorías autodetectadas o búsquedas (no revisadas a mano)."""
     preset = {**HTML_PRESETS[cfg.get("platform", "tiendanube")], **cfg}
+    trusted = trusted and cfg.get("trusted", True)
     product_re = re.compile(preset["product_re"], re.IGNORECASE)
     skip_paths = {""} | {urlparse(p).path.rstrip("/") for p, _ in cfg["paths"]}
     found, taken = {}, set()     # taken: IDs ya guardados (evita el mismo producto con 2 URLs)
