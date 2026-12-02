@@ -86,6 +86,8 @@ STORES = [
     "https://tcglab.cl",
     "https://www.wargaming.cl",
     "https://www.gomerrycards.cl",
+    "https://www.huntercardtcg.com",
+    "https://addictionmodel.cl",
 ]
 STORES = list(dict.fromkeys(s.strip().rstrip("/") for s in STORES if s.strip()))
 
@@ -95,8 +97,10 @@ STORES = list(dict.fromkeys(s.strip().rstrip("/") for s in STORES if s.strip()))
 #   require_price: solo cuenta como producto si su tarjeta muestra un precio
 #                  (Jumpseller no usa prefijo en sus URLs; sin esto, el menú parecería producto)
 #   trailing_slash: el link guardado termina en "/" (mantiene compatible el state.json de File City)
+#   page_style:    "path" = la página 2 es /categoria/page/2/ ; por defecto ?page=2
 HTML_PRESETS = {
-    "tiendanube": {"product_re": r"^/productos/([^/?#]+)", "page_param": "page", "trailing_slash": True},
+    "tiendanube": {"product_re": r"^/productos/([^/?#]+)", "page_param": "page", "trailing_slash": True,
+                   "page_style": "path"},          # /categoria/page/2/
     "bsale": {"product_re": r"^/product/([^/?#]+)", "page_param": "page"},
     "jumpseller": {"product_re": r"^/([a-z0-9][a-z0-9-]*)/?$", "page_param": "page", "require_price": True},
     "woocommerce": {"product_re": r"^/(?:producto|product)/([^/?#]+)", "page_param": "paged"},
@@ -155,6 +159,23 @@ HTML_STORES = {
             ("/collection/preventas", True),        # mezcla juegos: solo títulos One Piece
         ],
     },
+    # Hunter (WooCommerce): solo la categoría de SELLADO (los singles tienen su propia categoría,
+    # que no se lee). "Cases Sellados" mezcla juegos: solo títulos One Piece.
+    "https://www.huntercardtcg.com": {
+        "platform": "woocommerce",
+        "paths": [
+            ("/categoria-producto/one-piece/sellado-one-piece/", False),
+            ("/categoria-producto/cases-sellados/", True),
+        ],
+    },
+    # Addiction Model (Tiendanube): categoría One Piece TCG + preventas (mezcla juegos)
+    "https://addictionmodel.cl": {
+        "platform": "tiendanube",
+        "paths": [
+            ("/tcg/bandai-tcg/one-piece1/", False),
+            ("/preventas/", True),
+        ],
+    },
     # TCG Lab (Jumpseller) no tiene categoría de sellado: se usan búsquedas de producto
     # sellado. Las cartas sueltas se descartan con los filtros de siempre.
     "https://tcglab.cl": {
@@ -182,7 +203,7 @@ COLLECTION_RE = re.compile(
 )
 
 # Colecciones de preventa (mezclan juegos: solo se guardan productos One Piece)
-PREVENTA_RE = re.compile(r"pre[-\s]?venta|pre[-\s]?order", re.IGNORECASE)
+PREVENTA_RE = re.compile(r"pre[-\s]?venta|pre[-\s]?order|\breserva\b", re.IGNORECASE)
 
 # Nombres de producto que interesan dentro de las colecciones de preventa
 TITLE_RE = re.compile(
@@ -262,6 +283,7 @@ RARITY_TAG_RE = re.compile(r"[(\[]\s*(l|c|uc|r|sr|sec|sp|spr|p|tr|alt|aa|pr|prom
 
 UNWANTED_RE = re.compile(
     r"lego|paper[-\s]theater|tournament|prueba|inscripci[oó]n|(^|[-\s])cupos?([-\s]|$)|torneo|"
+    r"release[-\s]event|\bevento\b|"
     r"gundam|digimon|pok[eé]mon|(^|[-\s])magic([-\s]|$)|mtg|riftbound|dragon[-\s]?ball|"
     r"hololive|yu[-\s]?gi[-\s]?oh|"
     r"iron[-\s]blooded|eternal[-\s]nexus|g[-\s]generation|aquatic[-\s]assault|"
@@ -287,11 +309,13 @@ class UnsupportedStore(Exception):
     """La tienda no es de una plataforma que el bot sepa leer (o bloquea al bot)."""
 
 
-def is_unwanted(p):
-    """True si el producto es carta suelta, accesorio u otro juego."""
+def is_unwanted(p, trust_category=False):
+    """True si el producto es carta suelta, accesorio, evento u otro juego.
+    trust_category=True: viene de una categoría 100% One Piece configurada a mano, así que
+    no exige que el título diga "One Piece" o un código (ej. "A Fist Of Divine Speed Booster Pack")."""
     handle = p["handle"].lower()
     text = f"{handle} {p['title'].lower()}"
-    if not ONE_PIECE_RE.search(text):
+    if not trust_category and not ONE_PIECE_RE.search(text):
         return True                                  # no es de One Piece
     # carta suelta de una Premium Card Collection: se juzga por el título; el handle solo si
     # el título no menciona la colección (los handles traen basura de la tienda)
@@ -299,7 +323,9 @@ def is_unwanted(p):
         return True
     if RARITY_TAG_RE.search(p["title"]):
         return True                                  # carta suelta con rareza: "Luffy (SR)"
-    if ACCESSORY_RE.search(text) and not COLLECTION_PRODUCT_RE.search(text):
+    deck_with_case = re.search(r"\bdeck\b", text) and re.search(r"\bst-?\d{1,2}\b", text) \
+        and not re.search(r"sleeve|playmat|protector|deck[-\s]?box", text)
+    if ACCESSORY_RE.search(text) and not COLLECTION_PRODUCT_RE.search(text) and not deck_with_case:
         return True                                  # accesorio genérico (carpeta, sleeves...)
     return bool(
         UNWANTED_RE.search(text)
@@ -609,7 +635,8 @@ def _debug_links(base, r, limit=12):
           f"{len(internal)} links internos, ejemplos: {internal[:limit]}")
 
 
-def scan_html_store(base, cfg):
+def scan_html_store(base, cfg, trusted=True):
+    """trusted=False para categorías autodetectadas (no revisadas a mano)."""
     preset = {**HTML_PRESETS[cfg.get("platform", "tiendanube")], **cfg}
     product_re = re.compile(preset["product_re"], re.IGNORECASE)
     skip_paths = {""} | {urlparse(p).path.rstrip("/") for p, _ in cfg["paths"]}
@@ -617,8 +644,12 @@ def scan_html_store(base, cfg):
     for path, only_title in cfg["paths"]:
         seen = set()
         for page in range(1, preset.get("max_pages", 10) + 1):
-            params = {preset["page_param"]: page} if page > 1 else None
-            r = fetch(base + path, params=params)
+            url, params = base + path, None
+            if page > 1 and preset.get("page_style") == "path" and "?" not in path:
+                url = base + path.rstrip("/") + f"/page/{page}/"
+            elif page > 1:
+                params = {preset["page_param"]: page}
+            r = fetch(url, params=params)
             if r.status_code == 404 and page > 1:
                 break
             r.raise_for_status()
@@ -634,7 +665,7 @@ def scan_html_store(base, cfg):
                 if pid in taken:
                     continue
                 # se filtra solo por el título: el slug puede llevar sufijos aleatorios
-                if is_unwanted({"handle": "", "title": it["title"]}):
+                if is_unwanted({"handle": "", "title": it["title"]}, trust_category=trusted and not only_title):
                     continue
                 if only_title and not TITLE_RE.search(it["title"]):
                     continue
@@ -698,7 +729,7 @@ def auto_html_store(base, platform):
         raise UnsupportedStore(f"{platform}: no encontré categorías de One Piece en el menú "
                                f"(agrégala a mano en HTML_STORES)")
     print(f"{base}: categorías detectadas automáticamente ({platform}): {[p for p, _ in paths]}")
-    return scan_html_store(base, {"platform": platform, "paths": paths})
+    return scan_html_store(base, {"platform": platform, "paths": paths}, trusted=False)
 
 
 # --- Orquestación ------------------------------------------------------------
