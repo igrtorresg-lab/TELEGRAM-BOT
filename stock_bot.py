@@ -88,6 +88,7 @@ STORES = [
     "https://www.gomerrycards.cl",
     "https://www.huntercardtcg.com",
     "https://addictionmodel.cl",
+    "https://www.gameofmagictienda.cl",
 ]
 STORES = list(dict.fromkeys(s.strip().rstrip("/") for s in STORES if s.strip()))
 
@@ -177,6 +178,16 @@ HTML_STORES = {
             ("/preventas/", True),
         ],
     },
+    # Game of Magic (Bsale): One Piece TCG + su preventa. NO se leen /collection/one-piece
+    # (es manga), accesorios-de-one-piece ni model-kit-de-one-piece.
+    "https://www.gameofmagictienda.cl": {
+        "platform": "bsale",
+        "paths": [
+            ("/collection/one-piece-tcg", False),
+            ("/collection/preventas-one-piece-tcg", False),
+            ("/collection/preventas", True),          # mezcla juegos: solo títulos One Piece
+        ],
+    },
     # TCG Lab (Jumpseller): categoría /sealed = solo producto sellado, todo One Piece
     # (~109 productos en 3 páginas, ?page=N). Los singles están en /one-piece/..., que no se lee.
     "https://tcglab.cl": {
@@ -202,7 +213,8 @@ PREVENTA_RE = re.compile(r"pre[-\s]?venta|pre[-\s]?order|\breserva\b", re.IGNORE
 
 # Nombres de producto que interesan dentro de las colecciones de preventa
 TITLE_RE = re.compile(
-    r"one[-\s]?piece|\b(op|eb|prb|st)-?\d{1,2}\b|illustration[-\s]box|gift[-\s]collection|heroines|"
+    r"one[-\s]?piece|\b(op|eb|prb|st)-?\d{1,2}\b|\bop[-\s]?tcg\b|\bopcg\b|"
+    r"illustration[-\s]box|gift[-\s]collection|heroines|"
     r"card[-\s]collection|live[-\s]action[-\s]edition|"
     r"premium[-\s](extra[-\s])?booster|extra[-\s]booster",
     re.IGNORECASE,
@@ -278,9 +290,9 @@ RARITY_TAG_RE = re.compile(r"[(\[]\s*(l|c|uc|r|sr|sec|sp|spr|p|tr|alt|aa|pr|prom
 
 UNWANTED_RE = re.compile(
     r"lego|paper[-\s]theater|tournament|prueba|inscripci[oó]n|(^|[-\s])cupos?([-\s]|$)|torneo|"
-    r"release[-\s]event|\bevento\b|"
+    r"release[-\s]event|\bevento\b|model[-\s]?kit|\bfigura\b|"
     r"gundam|digimon|pok[eé]mon|(^|[-\s])magic([-\s]|$)|mtg|riftbound|dragon[-\s]?ball|"
-    r"hololive|yu[-\s]?gi[-\s]?oh|"
+    r"hololive|yu[-\s]?gi[-\s]?oh|\bpkm\b|\bygo\b|\bmyl\b|mitos[-\s]y[-\s]leyendas|"
     r"iron[-\s]blooded|eternal[-\s]nexus|g[-\s]generation|aquatic[-\s]assault|"
     r"heavy[-\s]dominion|flash[-\s]of[-\s]radiance|amethyst[-\s]mandala|data[-\s]squad|"
     r"unicorn|cosmic[-\s]crisis|destiny[-\s]ignition|generational[-\s]pulse|"
@@ -295,7 +307,7 @@ UNWANTED_RE = re.compile(
 ONE_PIECE_RE = re.compile(
     r"one[-\s]?piece|illustration[-\s]box|double[-\s]pack[-\s]set|devil[-\s]fruits[-\s]collection|"
     r"gift[-\s]collection|heroines|(premium[-\s])?card[-\s]collection|live[-\s]action[-\s]edition|"
-    r"tin[-\s]pack[-\s]set|"
+    r"tin[-\s]pack[-\s]set|\bop[-\s]?tcg\b|\bopcg\b|"
     r"(^|-)op-|(^|[^a-z])(op|eb|prb|st|ib|dp|ts|sd|ln|lt|df|peb)-?\d{1,2}([^0-9a-z]|$)",
     re.IGNORECASE,
 )
