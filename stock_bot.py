@@ -89,6 +89,7 @@ STORES = [
     "https://www.huntercardtcg.com",
     "https://addictionmodel.cl",
     "https://www.gameofmagictienda.cl",
+    "https://www.flexogames.cl",
 ]
 STORES = list(dict.fromkeys(s.strip().rstrip("/") for s in STORES if s.strip()))
 
@@ -220,6 +221,26 @@ TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# En colecciones MIXTAS (preventas de varios juegos) no basta con decir "One Piece":
+# tiendas de juegos de mesa venden p. ej. "One Piece Isla de Aventuras" (juego de mesa).
+# El título debe traer además algo propio del TCG.
+TCG_SIGNAL_RE = re.compile(
+    r"\btcg\b|\bccg\b|card[-\s]?game|booster|display|\bdecks?\b|\bmazos?\b|\bsobres?\b|\bpacks?\b|"
+    r"\bbox\b|\bcaja\b|\bcases?\b|collection|colecci[oó]n|\btin\b|\bset\b|edition|\bvol\b|"
+    r"\b(op|eb|prb|st|dp|ts|ib|df|lt|gc)-?\d{1,2}\b|\bop[-\s]?tcg\b|\bopcg\b",
+    re.IGNORECASE,
+)
+
+
+# product_type / tags de Shopify que indican que NO es producto sellado del TCG
+NOT_TCG_TYPE_RE = re.compile(r"juegos?[-\s]de[-\s]mesa|board[-\s]?games?|accesorio|merch", re.IGNORECASE)
+
+
+def wanted_in_mixed(title):
+    """Producto de una colección mixta (preventas de varios juegos) que sí interesa."""
+    return bool(TITLE_RE.search(title) and TCG_SIGNAL_RE.search(title))
+
+
 # Se excluyen cartas sueltas y accesorios: solo interesa el producto sellado
 INCLUDE_SINGLES = False
 SINGLES_RE = re.compile(
@@ -290,7 +311,7 @@ RARITY_TAG_RE = re.compile(r"[(\[]\s*(l|c|uc|r|sr|sec|sp|spr|p|tr|alt|aa|pr|prom
 
 UNWANTED_RE = re.compile(
     r"lego|paper[-\s]theater|tournament|prueba|inscripci[oó]n|(^|[-\s])cupos?([-\s]|$)|torneo|"
-    r"release[-\s]event|\bevento\b|model[-\s]?kit|\bfigura\b|"
+    r"release[-\s]event|\bevento\b|model[-\s]?kit|\bfigura\b|\bpins?\b|\bchapas?\b|"
     r"gundam|digimon|pok[eé]mon|(^|[-\s])magic([-\s]|$)|mtg|riftbound|dragon[-\s]?ball|"
     r"hololive|yu[-\s]?gi[-\s]?oh|\bpkm\b|\bygo\b|\bmyl\b|mitos[-\s]y[-\s]leyendas|"
     r"iron[-\s]blooded|eternal[-\s]nexus|g[-\s]generation|aquatic[-\s]assault|"
@@ -323,8 +344,11 @@ def is_unwanted(p, trust_category=False):
     no exige que el título diga "One Piece" o un código (ej. "A Fist Of Divine Speed Booster Pack")."""
     handle = p["handle"].lower()
     text = f"{handle} {p['title'].lower()}"
-    if not trust_category and not ONE_PIECE_RE.search(text):
-        return True                                  # no es de One Piece
+    if not ONE_PIECE_RE.search(text):
+        # En una categoría curada se acepta sin "One Piece" solo si suena a producto TCG
+        # ("A Fist Of Divine Speed Booster Pack" sí; "Soda Jerk" o "Pemguin Airlines" no)
+        if not (trust_category and TCG_SIGNAL_RE.search(p["title"])):
+            return True                              # no es de One Piece
     # carta suelta de una Premium Card Collection: se juzga por el título; el handle solo si
     # el título no menciona la colección (los handles traen basura de la tienda)
     if (is_pcc_single(p["title"]) if PCC_RE.search(p["title"]) else is_pcc_single(handle)):
@@ -449,7 +473,11 @@ def scan_shopify(base):
         for p in fetch_products(col_url):
             if is_unwanted(p):
                 continue
-            if only_title and not TITLE_RE.search(p["title"]):
+            tags = p.get("tags") or ""
+            meta = f"{p.get('product_type') or ''} {' '.join(tags) if isinstance(tags, list) else tags}"
+            if NOT_TCG_TYPE_RE.search(meta):
+                continue                             # juego de mesa, accesorio... según la tienda
+            if only_title and not wanted_in_mixed(p["title"]):
                 continue
             prices = [float(v["price"]) for v in p["variants"] if v.get("available")]
             found[f"{base}/products/{p['handle']}"] = {
@@ -498,7 +526,7 @@ def scan_woocommerce(base, api):
             title = html.unescape(p.get("name", ""))
             if is_unwanted({"handle": p.get("slug", ""), "title": title}):
                 continue
-            if only_title and not TITLE_RE.search(title):
+            if only_title and not wanted_in_mixed(title):
                 continue
             pr = p.get("prices") or {}
             try:
@@ -663,6 +691,14 @@ def scan_html_store(base, cfg, trusted=True):
             if r.status_code == 404 and page > 1:
                 break
             r.raise_for_status()
+            if page == 1:
+                asked = urlparse(base + path).path.rstrip("/")
+                got = urlparse(r.url).path.rstrip("/")
+                path_trusted = trusted
+                if asked != got:
+                    print(f"AVISO {base}: {path} redirige a {got or '/'} (¿la categoría cambió de URL?). "
+                          f"Se exige que el título sea de One Piece.")
+                    path_trusted = False
             items = parse_html_listing(r.text, r.url, product_re, skip_paths, preset.get("require_price"))
             if page == 1 and not items:
                 _debug_links(base, r)
@@ -675,9 +711,9 @@ def scan_html_store(base, cfg, trusted=True):
                 if pid in taken:
                     continue
                 # se filtra solo por el título: el slug puede llevar sufijos aleatorios
-                if is_unwanted({"handle": "", "title": it["title"]}, trust_category=trusted and not only_title):
+                if is_unwanted({"handle": "", "title": it["title"]}, trust_category=path_trusted and not only_title):
                     continue
-                if only_title and not TITLE_RE.search(it["title"]):
+                if only_title and not wanted_in_mixed(it["title"]):
                     continue
                 taken.add(pid)
                 link_path = it.pop("path")
