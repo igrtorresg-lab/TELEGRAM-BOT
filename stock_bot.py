@@ -137,14 +137,15 @@ HTML_STORES = {
         "platform": "bsale",
         "paths": [("/collection/one-piece", False)],
     },
-    # Royal: se usa la versión /cl/ del sitio (la /es/ le llegaba vacía al bot).
-    # La portada (True = solo títulos One Piece) es respaldo si la búsqueda falla.
+    # Royal (PrestaShop): categoría One Piece TCG (id 13). Antes se usaba la búsqueda + portada,
+    # pero la portada solo muestra destacados (no veía, p. ej., el OP-18).
+    # /es/ es la URL oficial; /cl/ queda de respaldo (a veces /es/ le llegaba vacía al bot).
+    # Mismo producto en ambas = un solo producto (se deduplica por ID).
     "https://royalcardstore.cl": {
         "platform": "prestashop",
-        "trusted": False,          # búsqueda + portada, no una categoría
         "paths": [
-            ("/cl/busqueda?controller=search&s=One+piece", False),
-            ("/cl/", True),
+            ("/es/13-one-piece-tcg", False),
+            ("/cl/13-one-piece-tcg", False),
         ],
     },
     "https://www.wargaming.cl": {
