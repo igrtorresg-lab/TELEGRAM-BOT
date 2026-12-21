@@ -123,7 +123,10 @@ HTML_STORES = {
     },
     "https://mrloc.cl": {
         "platform": "jumpseller",
-        "paths": [("/one-piece-tcg", False)],
+        "paths": [
+            ("/one-piece-tcg", False),                            # categoría global
+            ("/one-piece-tcg/one-piece-tcg-sellados", False),     # subcategoría de sellados
+        ],
     },
     "https://elreinodelosduelos.cl": {
         "platform": "woocommerce",
@@ -199,8 +202,17 @@ HTML_STORES = {
 }
 
 # Colecciones Shopify extra que quieras forzar (URL completa). Se vigilan TODOS sus productos.
+# Se SUMAN a la autodetección (que sigue vigilando toda la tienda); son "curadas":
+# un producto sin "One Piece" en el nombre entra si suena a TCG (booster, deck, set...).
+# Da igual si llevan www o no.
 EXTRA_COLLECTIONS = [
-    # "https://oasisgames.cl/collections/one-piece-sealed",
+    "https://www.oasisgames.cl/collections/one-piece-sealed",
+    "https://drawn.cl/collections/sellado-one-piece",
+    "https://www.tiendalacomarca.cl/collections/cajas-y-sobres-one-piece",
+    "https://www.tiendalacomarca.cl/collections/deck-estrucuras-one-piece",
+    "https://www.tiendalacomarca.cl/collections/premium-set-one-piece",
+    "https://cardhousegaming.com/collections/one-piece",
+    "https://www.flexogames.cl/collections/one-piece-ccg",
 ]
 
 # Una colección/categoría cuenta como "One Piece" si su nombre/handle coincide con esto
@@ -467,12 +479,19 @@ def fetch_products(col_url):
 
 
 def scan_shopify(base):
-    targets = [(f"{base}/collections/{h}", only_title, h) for h, only_title in discover_collections(base)]
-    targets += [(u.rstrip("/"), False, u) for u in EXTRA_COLLECTIONS if u.startswith(base)]
+    # handle -> (solo_titulos, curada). Primero la autodetección (vigilancia global)...
+    cols = {h: (only_title, False) for h, only_title in discover_collections(base)}
+    # ...luego las subcategorías fijadas a mano para esta tienda (www o no, da igual)
+    for u in EXTRA_COLLECTIONS:
+        up = urlparse(u)
+        if _host(u) == _host(base) and "/collections/" in up.path:
+            h = up.path.rstrip("/").split("/collections/", 1)[1]
+            cols[h] = (False, True)
+    targets = [(f"{base}/collections/{h}", ot, h, cur) for h, (ot, cur) in cols.items()]
     found = {}
-    for col_url, only_title, handle in targets:
+    for col_url, only_title, handle, curated in targets:
         for p in fetch_products(col_url):
-            if is_unwanted(p):
+            if is_unwanted(p, trust_category=curated):
                 continue
             tags = p.get("tags") or ""
             meta = f"{p.get('product_type') or ''} {' '.join(tags) if isinstance(tags, list) else tags}"
@@ -489,7 +508,8 @@ def scan_shopify(base):
                 "preorder": bool(PREVENTA_RE.search(handle) or PREVENTA_RE.search(p["title"])),
             }
         time.sleep(0.5)
-    print(f"{base}: Shopify, {len(targets)} colecciones, {len(found)} productos")
+    n_cur = sum(1 for t in targets if t[3])
+    print(f"{base}: Shopify, {len(targets)} colecciones ({n_cur} fijadas a mano), {len(found)} productos")
     return found
 
 
